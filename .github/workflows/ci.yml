@@ -1,0 +1,19 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make artifact
+        run: |
+          echo "dsh-github-lite build $(date -u +%Y%m%dT%H%M%SZ)" > dist.txt
+          echo "hello from CI" >> dist.txt
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: dist.txt
