@@ -1,11 +1,18 @@
 {
   "name": "dsh-github-lite",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "main": "index.js",
   "description": "DeepSeek Harness 的 GitHub 仓库管理插件：建库、批量上传（含 .github）、下载 Actions 构建产物、删除文件、Release 发布。",
   "author": "PiaoLeDePiao, DeepSeek",
-  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "github", "release", "artifact"],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "github",
+    "release",
+    "artifact"
+  ],
   "license": "MIT",
   "dsh": {
     "bundle": {
