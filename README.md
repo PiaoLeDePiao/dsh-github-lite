@@ -1,33 +1,43 @@
 # dsh-github-lite
 
-轻量 GitHub 仓库管理插件，**专为 DeepSeek Harness 的 Android 本机引擎（DSH-Android / DSH Go）设计**。
+> DeepSeek Harness 的 GitHub 仓库管理插件 —— 让 AI Agent 直接帮你建库、传文件、拉构建产物、删文件、发 Release。
 
-只提供纯 agent 工具（不依赖 `webServer` / `connection` 等网页版服务），因此在本机引擎上可以正常工作——而多数 GitHub 插件只能在 web profile 运行。
+## 这是什么
 
-## 功能
+dsh-github-lite 为 DeepSeek Harness（DSH）提供一组 `github_*` 工具。装好并配置 Token 后，你可以直接在对话里对 AI 说：
 
-| 工具 | 说明 |
-|---|---|
-| `github_create_repository` | 创建新仓库（个人/组织） |
+- 「帮我把这个目录传到 GitHub，包括 .github 文件夹」
+- 「下载最新一次 CI 的构建产物」
+- 「把这个仓库里的 xxx 文件删掉」
+- 「建一个新仓库叫 xxx」
+- 「给 v1.0.0 发个 Release，把 apk 传上去」
+
+AI 会调用对应工具完成，不需要你手动打开 GitHub 网页。
+
+## 功能一览
+
+| 工具 | 用途 |
+| --- | --- |
+| `github_create_repository` | 创建仓库（个人 / 组织） |
 | `github_list_repositories` | 列出可访问仓库 |
-| `github_list_files` | 列出仓库目录（含 `.github` 等点目录） |
+| `github_list_files` | 列出目录（含 `.github` 等点目录） |
 | `github_download_file` | 下载仓库文件到本机 |
-| `github_upload_files` | 批量上传/覆盖本机文件或目录（递归，支持 `.github` 文件夹） |
-| `github_delete_files` | 批量删除仓库文件 |
+| `github_upload_files` | 批量上传 / 覆盖本地文件或目录（含 `.github`） |
+| `github_delete_files` | 批量删除文件 |
 | `github_list_workflows` | 列出 Actions workflows |
 | `github_list_workflow_runs` | 列出运行记录 |
-| `github_list_artifacts` | 列出 Actions 构建产物（artifact） |
+| `github_list_artifacts` | 列出构建产物（artifact） |
 | `github_download_artifact` | 下载构建产物并自动解压 |
 | `github_create_release` | 创建 Release |
-| `github_upload_release_asset` | 上传附件到 Release |
+| `github_upload_release_asset` | 上传构建文件到 Release |
 | `github_download_release_asset` | 下载 Release 附件 |
 
-配套 `SKILL.md`（技能名 `github-lite`）规范 AI 调用流程。
+## 安装
 
-## 安装（Android 本机引擎，手工接入）
+### DSH / DSH-Android
 
-1. 拷贝本目录到 `$DSH_HOME/profiles/android/` 可访问的位置（例如 `~/github-lite`）。
-2. 在 `$DSH_HOME/profiles/android/cordis.patch.yml` 末尾追加：
+1. 把插件目录放到任意位置（例如 `~/github-lite`）。
+2. 在 profile 的 `cordis.patch.yml` 末尾追加：
 
 ```yaml
 - insert:
@@ -35,26 +45,38 @@
       name: 'file://<插件目录>/index.js'
 ```
 
-3. 重启 DSH（本机 HMR 关闭，必须重启）。
+3. 重启 DSH。
 
-> 发布到 npm 后也可用 `dsh plugin add` 安装（依赖本目录的 `dsh.bundle.patch`）。
+> 也支持通过 `dsh plugin add` 安装（`package.json` 已带 `dsh.bundle.patch`）。
 
 ## 配置 GitHub Token
 
-认证使用 Personal Access Token（PAT），读取顺序：
+插件通过 GitHub Personal Access Token（PAT）访问 API，读取顺序：
 
 1. 环境变量 `DSH_GITHUB_TOKEN` 或 `GITHUB_TOKEN`
-2. 文件 `$DSH_HOME/github-lite/token.txt`（一行，纯 token）
+2. 文件 `$DSH_HOME/github-lite/token.txt`（一行 token）
 
-PAT 权限：**`repo`（读写仓库）+ `workflow`（上传 `.github/workflows` 必需）**。
+生成方式：GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)**，勾选 **`repo`** 与 **`workflow`**。
 
-在 GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) 生成。
+## AI Agent 使用指南
+
+插件自带 Skill `github-lite`（见 [SKILL.md](./SKILL.md)），Agent 按它调用：
+
+- 建库：`github_create_repository`，再用 `github_upload_files` 上传。
+- 上传目录会自动递归（含 `.github`），`overwrite: true` 可重复覆盖。
+- 拉构建产物：`github_list_workflow_runs` → `github_list_artifacts` → `github_download_artifact`。
+- 删除前确认路径；写操作返回明细分项结果（成功 / 失败逐条列出）。
 
 ## 限制
 
-- 不负责本地 git 操作（无 `git`/`gh` 依赖），只走 GitHub REST API。
-- Contents API 单文件上限约 100MB（base64 后更小）；大构建产物请走 Release 附件。
-- 网络需可访问 `api.github.com` 与 `uploads.github.com`。
+- 需要网络能访问 `api.github.com` 与 `uploads.github.com`。
+- Contents API 单文件上限约 100MB，大构建产物请走 Release 附件。
+- 不执行本地 git 命令，全程走 GitHub REST API。
+
+## 作者
+
+- **PiaoLeDePiao** — 需求、验收与维护
+- **DeepSeek** — AI 实现与文档协作
 
 ## License
 
