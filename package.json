@@ -1,0 +1,12 @@
+{
+  "name": "dsh-github-lite",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "index.js",
+  "description": "轻量 GitHub 仓库管理插件（DeepSeek Harness / DSH-Android 本机引擎）：创建仓库、批量上传（含 .github）、下载 Actions 构建产物、删除文件、Release 发布。",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
