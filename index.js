@@ -291,6 +291,17 @@ function makeTool(name, description, parameters, run) {
 function createTools(api) {
   const repoArgs = () => ({ owner: str('GitHub 账号名，省略=已认证用户'), repo: str('仓库名') })
   return [
+    makeTool('github_set_token', '配置 GitHub 个人访问令牌（PAT），并写入本地配置。当用户说“配置/设置我的 GitHub token 或 PAT”时调用：输入即验证，通过后保存。', obj({ token: str('GitHub PAT（classic，以 ghp_ 开头；需 repo + workflow 权限）') }, ['token']), async args => {
+      const raw = (args.token || '').trim()
+      if (!/^(ghp_|github_pat_)[A-Za-z0-9_]{10,}$/.test(raw)) throw new Error('token 格式不对：classic token 以 ghp_ 开头')
+      const check = await fetch('https://api.github.com/user', { headers: { Authorization: 'Bearer ' + raw, 'User-Agent': UA } })
+      if (!check.ok) throw new Error('token 校验失败 HTTP ' + check.status + '（可能过期或权限不足）')
+      const me = await check.json()
+      mkdirSync(dirname(tokenPath()), { recursive: true })
+      writeFileSync(tokenPath(), raw + '\n', { mode: 0o600 })
+      api._login = undefined
+      return { ok: true, login: me.login, tokenPath: tokenPath() }
+    }),
     makeTool('github_create_repository', '在当前账号（或指定组织）下创建一个新的 GitHub 仓库。默认私有=false。创建后可继续用 github_upload_files 上传代码。', obj({ name: str('仓库名'), description: str('仓库介绍，可省略'), private: bool('是否私有，默认 false'), owner: str('组织名；省略=个人账号'), auto_init: bool('是否自动创建初始提交，默认 false') }, ['name']), args => api.createRepo(args.owner, args.name, { description: args.description, privateRepo: args.private, autoInit: args.auto_init })),
     makeTool('github_list_repositories', '列出当前账号或指定组织可访问的仓库（按更新时间倒序）。', obj({ owner: str('组织名；省略=当前认证用户'), page: int('页码，从 1 开始', { minimum: 1 }), perPage: int('每页数量，1-100', { minimum: 1, maximum: 100 }) }), args => api.listRepos({ owner: args.owner, page: args.page || 1, perPage: args.perPage || 30 })),
     makeTool('github_list_files', '列出仓库某个目录下的文件与子目录（含 .github 等点目录）。返回 name/path/type/size/sha/download_url。', obj({ ...repoArgs(), path: str('仓库内路径，根目录省略'), ref: str('分支、标签或提交 SHA，省略=默认分支 HEAD') }, ['repo']), async args => api.listContents(args.owner || await api.login(), args.repo, args.path || '', args.ref)),
