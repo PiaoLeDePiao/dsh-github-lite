@@ -1,0 +1,4 @@
+# dsh-github-lite bundle patch：注册 github-lite 插件（纯 agent 工具，无 web 依赖）
+- insert:
+    - id: github-lite
+      name: dsh-github-lite
