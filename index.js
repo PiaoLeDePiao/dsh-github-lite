@@ -138,26 +138,52 @@ class GitHubAPI {
     }
   }
 
-  async putFile(owner, repo, path, buffer, opts) {
-    if (!path) throw new Error('remote 路径为空')
+  async commitBatch(owner, repo, changes, opts) {
     const o = opts || {}
-    const sha = o.overwrite === false ? null : await this.fileSha(owner, repo, path, o.branch)
-    const body = {
-      message: o.message || ('upload ' + path),
-      content: buffer.toString('base64'),
-      ...(o.branch ? { branch: o.branch } : {}),
-      ...(sha ? { sha: sha } : {}),
+    if (!changes.length) throw new Error('没有可提交的变更')
+    let baseSha = null
+    let baseTree = null
+    try {
+      const ref = await this.request('GET', '/repos/' + owner + '/' + repo + '/git/ref/heads/' + encodeURIComponent(o.branch))
+      baseSha = ref.object.sha
+    } catch (error) {
+      if (!/\b404\b/.test(error.message)) throw error
     }
-    return this.request('PUT', '/repos/' + owner + '/' + repo + '/contents/' + encodePath(path), { body: body })
+    if (baseSha) {
+      const c = await this.request('GET', '/repos/' + owner + '/' + repo + '/git/commits/' + baseSha)
+      baseTree = c.tree.sha
+    }
+    if (o.overwrite === false && baseTree) {
+      const existing = new Set()
+      const t = await this.request('GET', '/repos/' + owner + '/' + repo + '/git/trees/' + baseTree + '?recursive=1')
+      for (const e of t.tree || []) existing.add(e.path)
+      for (const ch of changes) {
+        if (ch.content !== null && existing.has(ch.path)) throw new Error('文件已存在（overwrite=false）：' + ch.path)
+      }
+    }
+    const treeItems = []
+    for (const ch of changes) {
+      if (ch.content === null) {
+        treeItems.push({ path: ch.path, mode: '100644', type: 'blob', sha: null })
+      } else {
+        const blob = await this.request('POST', '/repos/' + owner + '/' + repo + '/git/blobs', { body: { content: ch.content.toString('base64'), encoding: 'base64' } })
+        treeItems.push({ path: ch.path, mode: '100644', type: 'blob', sha: blob.sha })
+      }
+    }
+    const treeBody = { tree: treeItems }
+    if (baseTree) treeBody.base_tree = baseTree
+    const tree = await this.request('POST', '/repos/' + owner + '/' + repo + '/git/trees', { body: treeBody })
+    const commitBody = { message: o.message, tree: tree.sha }
+    if (baseSha) commitBody.parents = [baseSha]
+    const commit = await this.request('POST', '/repos/' + owner + '/' + repo + '/git/commits', { body: commitBody })
+    if (baseSha) {
+      await this.request('PATCH', '/repos/' + owner + '/' + repo + '/git/refs/heads/' + encodeURIComponent(o.branch), { body: { sha: commit.sha, force: true } })
+    } else {
+      await this.request('POST', '/repos/' + owner + '/' + repo + '/git/refs', { body: { ref: 'refs/heads/' + o.branch, sha: commit.sha } })
+    }
+    return { sha: commit.sha, html_url: commit.html_url, files: changes.map(c => c.path) }
   }
 
-  async deleteFile(owner, repo, path, opts) {
-    const o = opts || {}
-    const sha = await this.fileSha(owner, repo, path, o.branch)
-    if (!sha) throw new Error('文件不存在：' + path)
-    const body = { message: o.message || ('delete ' + path), sha: sha, ...(o.branch ? { branch: o.branch } : {}) }
-    return this.request('DELETE', '/repos/' + owner + '/' + repo + '/contents/' + encodePath(path), { body: body })
-  }
 
   async downloadFile(owner, repo, path, destPath, ref) {
     const q = ref ? '?ref=' + encodeURIComponent(ref) : ''
@@ -312,32 +338,20 @@ function createTools(api) {
       const st = statSync(args.localPath)
       const files = st.isDirectory() ? walk(args.localPath, args.exclude || ['.git']) : [{ abs: args.localPath, rel: basename(args.localPath) }]
       if (files.length === 0) throw new Error('本地路径下没有可上传的文件')
-      const results = []
-      for (const f of files) {
+      const changes = files.map(f => {
         const remote = (args.remoteDir ? args.remoteDir.replace(/^\/+|\/+$/g, '') + '/' : '') + f.rel
-        try {
-          const buf = readFileSync(f.abs)
-          const r = await api.putFile(owner, args.repo, remote, buf, { message: args.message || ('upload ' + remote), branch: branch, overwrite: args.overwrite !== false })
-          results.push({ path: remote, ok: true, commit: r && r.commit && r.commit.sha })
-        } catch (error) {
-          results.push({ path: remote, ok: false, error: error.message })
-        }
-      }
-      return { uploaded: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, files: results }
+        return { path: remote, content: readFileSync(f.abs) }
+      })
+      const commit = await api.commitBatch(owner, args.repo, changes, { message: args.message || ('upload ' + changes.length + ' files'), branch: branch, overwrite: args.overwrite !== false })
+      return { uploaded: changes.length, commit: commit.sha, html_url: commit.html_url, files: changes.map(c => c.path) }
     }),
     makeTool('github_delete_files', '批量删除仓库中的文件（需要先取 sha）。paths 为仓库内路径数组。', obj({ ...repoArgs(), paths: { type: 'array', items: { type: 'string' }, description: '要删除的仓库内文件路径' }, branch: str('目标分支，默认仓库默认分支'), message: str('提交说明，默认自动生成') }, ['repo', 'paths']), async args => {
       const owner = args.owner || await api.login()
       const branch = args.branch || await api.defaultBranch(owner, args.repo)
-      const results = []
-      for (const path of args.paths) {
-        try {
-          await api.deleteFile(owner, args.repo, path, { message: args.message || ('delete ' + path), branch: branch })
-          results.push({ path: path, ok: true })
-        } catch (error) {
-          results.push({ path: path, ok: false, error: error.message })
-        }
-      }
-      return { deleted: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, files: results }
+      const paths = (args.paths || []).filter(p => typeof p === 'string' && p.length > 0)
+      if (paths.length === 0) throw new Error('paths 不能为空')
+      const commit = await api.commitBatch(owner, args.repo, paths.map(p => ({ path: p, content: null })), { message: args.message || ('delete ' + paths.length + ' files'), branch: branch })
+      return { deleted: paths.length, commit: commit.sha, html_url: commit.html_url, files: paths }
     }),
     makeTool('github_list_workflows', '列出仓库的 GitHub Actions workflows（名称、id、路径、状态）。', obj({ ...repoArgs() }, ['repo']), async args => api.listWorkflows(args.owner || await api.login(), args.repo)),
     makeTool('github_list_workflow_runs', '列出 workflow 运行记录（可指定 workflow、分支、状态），用于找到构建产物所属的运行。', obj({ ...repoArgs(), workflow: str('workflow 文件名或 id，如 build.yml；省略=全部'), branch: str('分支过滤'), status: str('状态过滤，如 success / failure / in_progress'), perPage: int('返回条数，1-100', { minimum: 1, maximum: 100 }) }, ['repo']), async args => api.listRuns(args.owner || await api.login(), args.repo, { workflow: args.workflow, branch: args.branch, status: args.status, perPage: args.perPage || 20 })),
