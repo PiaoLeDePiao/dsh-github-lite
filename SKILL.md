@@ -23,7 +23,8 @@ description: 用 github_* 工具在本机管理 GitHub 仓库（创建仓库、�
 `github_upload_files(localPath, repo, remoteDir?, branch?, overwrite?, exclude?)`
 - localPath 可以是单个文件或整个目录（递归遍历，含 `.github`、`.github/workflows`）。
 - 目录下相对路径自动映射到仓库路径；默认排除 `.git`。
-- overwrite 默认 true：先取 sha 再覆盖，可重复执行。
+- overwrite 默认 true：同路径文件被替换，可重复执行。
+- **上传与删除都走单 commit 批量提交（Git Data API）**，不会逐文件刷 commit 历史。
 - 上传 `.github/workflows/*.yml` 需要 PAT 带 `workflow` 权限，否则 GitHub 返回 422。
 - 大文件（>40MB）不要走这里，改用 Release 附件。
 
